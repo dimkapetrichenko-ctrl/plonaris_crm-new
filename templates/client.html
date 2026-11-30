@@ -4,6 +4,17 @@
 <!-- СТИЛІ ТА СКРИПТ РЕДАКТОРА QUILL -->
 <link href="https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.snow.css" rel="stylesheet" />
 
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+    {% for category, message in messages %}
+      <div class="alert alert-{{ category }} alert-dismissible fade show py-2 px-3 mb-2 shadow-sm" role="alert">
+        {{ message }}
+        <button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+    {% endfor %}
+  {% endif %}
+{% endwith %}
+
 <div class="row mb-3">
     <div class="col-md-12 d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div class="d-flex align-items-center gap-2">
@@ -33,7 +44,7 @@
             </form>
             {% endif %}
 
-            {% if client.email %}
+            {% if client.email or client.email_2 %}
             <button class="btn btn-brand btn-sm fw-bold shadow-sm" type="button" data-bs-toggle="collapse" data-bs-target="#emailFormCollapse" aria-expanded="false" aria-controls="emailFormCollapse">
                 ✉️ Надіслати Email
             </button>
@@ -57,18 +68,30 @@
 
 <div class="collapse my-3" id="emailFormCollapse">
     <div class="card card-body bg-dark text-white border-secondary shadow-sm">
-        <h5 class="card-title text-success mb-3">📬 Нове повідомлення для: {{ client.name }}</h5>
-        <form action="/send_client_email" method="POST" id="crmEmailForm">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <h5 class="card-title text-success mb-0">📬 Нове повідомлення для: {{ client.name }}</h5>
+            <span class="badge bg-success-subtle text-success border border-success">Від: {{ mail_username or 'biuro@plonaris.com' }}</span>
+        </div>
+        <form action="/send_client_email" method="POST" enctype="multipart/form-data" id="crmEmailForm">
             <input type="hidden" name="client_id" value="{{ client.id }}">
             
             <div class="mb-2">
                 <label for="email" class="form-label mb-0.5 small text-muted">Email одержувача:</label>
-                <input type="email" class="form-control form-control-sm bg-secondary text-white border-0" id="email" name="email" value="{{ client.email }}" readonly required>
+                <input type="email" class="form-control form-control-sm bg-light text-dark fw-semibold" id="email" name="email" list="client_emails_list" value="{{ client.email or client.email_2 }}" required>
+                <datalist id="client_emails_list">
+                    {% if client.email %}<option value="{{ client.email }}">{% endif %}
+                    {% if client.email_2 %}<option value="{{ client.email_2 }}">{% endif %}
+                </datalist>
             </div>
             
             <div class="mb-2">
                 <label for="subject" class="form-label mb-0.5 small text-muted">Тема листа:</label>
                 <input type="text" class="form-control form-control-sm bg-light text-dark fw-bold" id="subject" name="subject" placeholder="Введіть тему листа..." required>
+            </div>
+
+            <div class="mb-2">
+                <label for="attachments" class="form-label mb-0.5 small text-muted">📎 Вкладення (PDF, Excel, каталог — необов'язково):</label>
+                <input type="file" class="form-control form-control-sm bg-light text-dark" id="attachments" name="attachments" multiple>
             </div>
 
             <div class="mb-3 text-dark bg-light rounded">
@@ -82,7 +105,7 @@
             
             <div class="d-flex justify-content-end gap-2">
                 <button class="btn btn-sm btn-outline-secondary text-white" type="button" data-bs-toggle="collapse" data-bs-target="#emailFormCollapse">Скасувати</button>
-                <button type="submit" class="btn btn-sm btn-success fw-bold px-4 shadow-sm">🚀 Відправити лист</button>
+                <button type="submit" id="btnSendClientEmail" class="btn btn-sm btn-success fw-bold px-4 shadow-sm">🚀 Відправити лист</button>
             </div>
         </form>
     </div>
@@ -601,6 +624,11 @@
                 const emailBodyHidden = document.getElementById('emailBodyHidden'); 
                 if (quillInstance) {
                     emailBodyHidden.value = quillInstance.getSemanticHTML(); 
+                }
+                const sendBtn = document.getElementById('btnSendClientEmail');
+                if (sendBtn) {
+                    sendBtn.disabled = true;
+                    sendBtn.innerHTML = '⏳ Відправка...';
                 }
                 return true; 
             }; 
