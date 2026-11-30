@@ -1,5 +1,6 @@
 import os
 import json
+import base64
 import psycopg2
 from psycopg2.extras import DictCursor
 from flask import Flask, render_template, request, redirect, url_for, session, send_file, jsonify, flash
@@ -41,6 +42,8 @@ except ValueError:
 MAIL_USERNAME = (os.environ.get('MAIL_USERNAME') or 'biuro@plonaris.pl').strip()
 MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD') or ''
 MAIL_SENDER_NAME = (os.environ.get('MAIL_SENDER_NAME') or 'PLONARIS Sp. z o.o.').strip()
+MAIL_GATEWAY_URL = (os.environ.get('MAIL_GATEWAY_URL') or '').strip()
+MAIL_GATEWAY_TOKEN = (os.environ.get('MAIL_GATEWAY_TOKEN') or '').strip()
 
 
 def get_db_connection():
@@ -130,10 +133,41 @@ def send_email_notification(to_email, subject, body_text, attachments=None):
                     part.add_header('Content-Disposition', 'attachment', filename=('utf-8', '', file.filename))
                     msg.attach(part)
 
+        # Відправка через HTTPS PHP-шлюз на LH.pl (обхід блокування SMTP-портів на Render Free)
+        if MAIL_GATEWAY_URL:
+            if not MAIL_GATEWAY_TOKEN:
+                return False, "Не задано MAIL_GATEWAY_TOKEN в Environment Variables."
+
+            raw_b64 = base64.b64encode(msg.as_bytes()).decode('ascii')
+            payload = {
+                'token': MAIL_GATEWAY_TOKEN,
+                'smtp_host': MAIL_SERVER,
+                'smtp_port': MAIL_PORT,
+                'smtp_user': MAIL_USERNAME,
+                'smtp_pass': MAIL_PASSWORD,
+                'to': to_email,
+                'raw_message_b64': raw_b64
+            }
+            resp = requests.post(
+                MAIL_GATEWAY_URL,
+                json=payload,
+                headers={'User-Agent': 'PlonarisCRM/1.0'},
+                timeout=20
+            )
+            try:
+                data = resp.json()
+            except Exception:
+                return False, f"Шлюз повернув HTTP {resp.status_code}: {resp.text[:200]}"
+
+            if resp.status_code == 200 and data.get('success'):
+                return True, None
+            return False, data.get('error') or f"Помилка шлюзу (HTTP {resp.status_code})"
+
+        # Прямий SMTP (для локального запуску або платного Render)
         if MAIL_PORT == 465:
-            server = smtplib.SMTP_SSL(MAIL_SERVER, MAIL_PORT, timeout=20)
+            server = smtplib.SMTP_SSL(MAIL_SERVER, MAIL_PORT, timeout=12)
         else:
-            server = smtplib.SMTP(MAIL_SERVER, MAIL_PORT, timeout=20)
+            server = smtplib.SMTP(MAIL_SERVER, MAIL_PORT, timeout=12)
             server.ehlo()
             server.starttls()
             server.ehlo()
@@ -143,7 +177,7 @@ def send_email_notification(to_email, subject, body_text, attachments=None):
         server.quit()
         return True, None
     except Exception as e:
-        print(f"❌ Помилка SMTP відправки: {str(e)}")
+        print(f"❌ Помилка відправки пошти: {str(e)}")
         return False, str(e)
 
 
